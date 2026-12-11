@@ -28,7 +28,7 @@
 |---|---|
 | `web/` | スマホ用の画面（PWA）。GitHub Pages で公開（`.github/workflows/pages.yml`） |
 | `gas/` | Google Apps Script。データと写真の保存、同期、市町村の自動付与 |
-| `docs/` | 要件定義書・使い始めの手順・交通事業者データ台帳 |
+| `docs/` | 要件定義書・使い始めの手順・交通データの台帳 |
 | `tests/` | GASの同期APIのテスト（ブラウザで開く） |
 | `tools/` | アイコン作成スクリプト |
 
@@ -42,4 +42,5 @@
 
 - [要件定義書](docs/requirements.md)
 - [使い始めの手順](docs/setup.md)
-- [交通事業者データ台帳](docs/operators.md)
+- [交通事業者データ台帳](docs/operators.md)（千葉の鉄道）
+- [関東・東北 交通データ台帳](docs/transport-kanto-tohoku.md)（バスのGTFS・ODPT・鉄道と船）
