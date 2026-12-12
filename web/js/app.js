@@ -13,7 +13,7 @@ import {
 /* 定数                                                                */
 /* ================================================================== */
 
-const APP_VERSION = '0.3.0';
+const APP_VERSION = '0.3.1';
 
 const TABS = [
   { key: 'schedule', label: '日程', icon: '🗓️' },
@@ -757,6 +757,15 @@ async function openStations() {
     '<label class="chip"><input type="radio" name="st-scope" value="all"><span>すべての鉄道</span></label></div>' +
     '<div class="f" style="margin-top:10px"><input id="st-q" type="search" placeholder="駅名で探す（例：銚子）" autocomplete="off" enterkeyhint="search"></div>' +
     '</div>' +
+    '<details class="card lt" id="lt"><summary>🚃 普通列車だけで調べる</summary>' +
+    '<p class="f-help">新幹線と特急を使わない経路を、Yahoo!乗換案内で開きます。始発で出ると、その日のうちにどこまで行けるかがわかります。</p>' +
+    '<div class="lt-row"><input id="lt-from" type="text" placeholder="出発駅" autocomplete="off" aria-label="出発駅">' +
+    '<span class="lt-arrow">→</span><input id="lt-to" type="text" placeholder="到着駅（例：青森）" autocomplete="off" aria-label="到着駅"></div>' +
+    '<div class="chips" style="margin-top:8px"><label class="chip"><input type="radio" name="lt-when" value="first" checked><span>始発から</span></label>' +
+    '<label class="chip"><input type="radio" name="lt-when" value="now"><span>今から</span></label></div>' +
+    '<a id="lt-go" class="btn primary lt-go" target="_blank" rel="noopener">Yahoo!乗換案内で調べる</a>' +
+    '<p class="f-help">日付は乗換案内のページで変えられます。JR以外の普通列車（第三セクターなど）を通る経路も出ます。</p>' +
+    '</details>' +
     '<p class="f-help" id="st-status">現在地を取得しています…</p>' +
     '<div id="st-list" class="st-list"></div>' +
     '<p class="f-help st-credit">時刻表と運行情報は、各社の公式ページを開きます。<br>' +
@@ -771,6 +780,41 @@ async function openStations() {
   let pos = null, all = null, editing = null;
   ov.querySelector('input[name="st-scope"][value="' + scope + '"]').checked = true;
 
+  // 普通列車だけで調べる
+  const ltEl = ov.querySelector('#lt');
+  const ltFrom = ov.querySelector('#lt-from');
+  const ltTo = ov.querySelector('#lt-to');
+  const ltGo = ov.querySelector('#lt-go');
+  const lt = (await db.getMeta('localTrain')) || {};
+  ltTo.value = (S.trip && S.trip.destination) || lt.to || '';
+  if (lt.when === 'now') ov.querySelector('input[name="lt-when"][value="now"]').checked = true;
+  const ltUpdate = () => {
+    const when = ov.querySelector('input[name="lt-when"]:checked').value;
+    const ok = ltFrom.value.trim() && ltTo.value.trim();
+    ltGo.href = ok ? st.localTrainUrl(ltFrom.value, ltTo.value, when === 'first') : '#';
+    ltGo.classList.toggle('disabled', !ok);
+    ltGo.setAttribute('aria-disabled', String(!ok));
+  };
+  ltUpdate();
+  [ltFrom, ltTo].forEach(i => i.addEventListener('input', ltUpdate));
+  ov.querySelectorAll('input[name="lt-when"]').forEach(r => r.addEventListener('change', ltUpdate));
+  ltGo.addEventListener('click', e => {
+    if (ltGo.classList.contains('disabled')) {
+      e.preventDefault();
+      toast('出発駅と到着駅を入れてください', true);
+      (ltFrom.value.trim() ? ltTo : ltFrom).focus();
+      return;
+    }
+    db.setMeta('localTrain', { to: ltTo.value.trim(), when: ov.querySelector('input[name="lt-when"]:checked').value }).catch(() => {});
+  });
+  const setFrom = name => {
+    ltFrom.value = name;
+    ltEl.open = true;
+    ltUpdate();
+    ltEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    if (!ltTo.value.trim()) ltTo.focus();
+  };
+
   const rowHtml = s => {
     const key = st.stationKey(s);
     const jre = s.op === st.JR_EAST;
@@ -782,7 +826,8 @@ async function openStations() {
       const ti = st.jrTrainInfo(s);
       acts += btn(ti.url, '⚠️ ' + ti.label);
     }
-    acts += btn(routeUrl(s.name + '駅'), '🚃 行き方');
+    acts += '<button type="button" class="chip-btn" data-st-from="' + esc(s.name) + '">🚃 ここから普通列車で</button>';
+    acts += btn(routeUrl(s.name + '駅'), '🗺️ 行き方');
     if (!jre) acts += btn(mapSearchUrl(s.name + '駅 ' + s.op), '🗺️ 地図');
     if (jre) acts += '<button type="button" class="chip-btn" data-st-edit="' + esc(key) + '">' + (own ? '✎ 時刻表のURL' : '＋ 時刻表のURLを登録') + '</button>';
     let edit = '';
@@ -816,6 +861,7 @@ async function openStations() {
       rows = [];
     }
     listEl.innerHTML = rows.map(rowHtml).join('');
+    if (!ltFrom.value && !q && rows[0]) { ltFrom.value = rows[0].name; ltUpdate(); }
     const ed = listEl.querySelector('[data-st-url]');
     if (ed) ed.focus();
   };
@@ -851,6 +897,7 @@ async function openStations() {
   listEl.addEventListener('click', async e => {
     const t = e.target.closest('button');
     if (!t) return;
+    if (t.dataset.stFrom) { setFrom(t.dataset.stFrom); return; }
     if (t.dataset.stEdit) { editing = editing === t.dataset.stEdit ? null : t.dataset.stEdit; render(); return; }
     if (t.hasAttribute('data-st-cancel')) { editing = null; render(); return; }
     if (t.dataset.stDel) {

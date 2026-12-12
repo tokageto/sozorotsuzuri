@@ -79,5 +79,20 @@ export function jrTrainInfo(s) {
   return { url: base + 'kanto.aspx', label: '運行情報（関東）' };
 }
 
+/**
+ * Yahoo!乗換案内で「普通列車だけ」の経路を探すURL
+ * 新幹線・有料特急・飛行機・高速バス・路線バス・フェリーを使わない設定にする。
+ * firstTrain: true なら「始発」で探す（1日でどこまで行けるかを見る用）。false なら今の時刻から
+ * 日付は乗換案内のページで変えられる
+ */
+export function localTrainUrl(from, to, firstTrain = true) {
+  const p = new URLSearchParams({
+    from: (from || '').trim(), to: (to || '').trim(), type: firstTrain ? '3' : '1',
+    ticket: 'ic', expkind: '1', ws: '3', s: '0',
+    al: '0', shin: '0', ex: '0', hb: '0', lb: '0', sr: '0',
+  });
+  return 'https://transit.yahoo.co.jp/search/result?' + p.toString();
+}
+
 export const stationKey = s => s.op + '|' + s.name;
 export const isJrTimetableUrl = u => JR_TIMETABLE_RE.test((u || '').trim());
