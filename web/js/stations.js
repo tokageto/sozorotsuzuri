@@ -96,3 +96,5 @@ export function localTrainUrl(from, to, firstTrain = true) {
 
 export const stationKey = s => s.op + '|' + s.name;
 export const isJrTimetableUrl = u => JR_TIMETABLE_RE.test((u || '').trim());
+/** 駅のページ（…/timetable/listNNNN.html）か。路線ごとのページ（…/2612/timetable/…）は毎月の更新でURLが変わる */
+export const isJrStationPageUrl = u => /^https:\/\/timetables\.jreast\.co\.jp\/timetable\/list\d+\.html$/.test((u || '').trim());

@@ -13,7 +13,7 @@ import {
 /* 定数                                                                */
 /* ================================================================== */
 
-const APP_VERSION = '0.3.1';
+const APP_VERSION = '0.3.2';
 
 const TABS = [
   { key: 'schedule', label: '日程', icon: '🗓️' },
@@ -832,7 +832,7 @@ async function openStations() {
     if (jre) acts += '<button type="button" class="chip-btn" data-st-edit="' + esc(key) + '">' + (own ? '✎ 時刻表のURL' : '＋ 時刻表のURLを登録') + '</button>';
     let edit = '';
     if (editing === key) {
-      edit = '<div class="st-edit"><p class="f-help">JR東日本の時刻表サイトでこの駅の時刻表を開き、そのページのURLを貼り付けてください。</p>' +
+      edit = '<div class="st-edit"><p class="f-help">JR東日本の時刻表サイトで駅名を検索し、<b>駅のページ</b>（URLの最後が list○○○○.html のもの）を貼り付けてください。路線ごとの時刻表のページは、毎月の更新でURLが変わるため登録できません。</p>' +
         '<div class="f"><input type="url" data-st-url placeholder="https://timetables.jreast.co.jp/timetable/…" value="' + esc(own || '') + '"></div>' +
         '<div class="btn-row"><button type="button" class="btn primary" data-st-save="' + esc(key) + '">保存</button>' +
         (own ? '<button type="button" class="btn" data-st-del="' + esc(key) + '">登録を消す</button>' : '') +
@@ -909,6 +909,7 @@ async function openStations() {
     if (t.dataset.stSave) {
       const url = (listEl.querySelector('[data-st-url]').value || '').trim();
       if (!st.isJrTimetableUrl(url)) { toast('JR東日本の時刻表サイト（https://timetables.jreast.co.jp/…）のURLを貼り付けてください', true); return; }
+      if (!st.isJrStationPageUrl(url)) { toast('路線ごとのページは毎月URLが変わります。駅のページ（…/timetable/list○○○○.html）を貼り付けてください', true); return; }
       links[t.dataset.stSave] = url;
       await db.setMeta('jrTimetableLinks', links);
       editing = null; render(); toast('時刻表のURLを登録しました');
