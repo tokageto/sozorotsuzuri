@@ -2,7 +2,7 @@
 // ・同じサイトのファイルは「保存済みのものをすぐ返し、裏で最新に更新する」
 // ・GAS など外部への通信は保存しない（そのまま通す）
 
-const CACHE = 'sozorotsuzuri-v0.2.1';
+const CACHE = 'sozorotsuzuri-v0.3.0';
 const SHELL = [
   './',
   './index.html',
@@ -14,6 +14,8 @@ const SHELL = [
   './js/util.js',
   './js/photos.js',
   './js/highlight.js',
+  './js/stations.js',
+  './geo/stations.json',
   './icons/icon.svg',
   './icons/icon-192.png',
   './icons/icon-512.png',

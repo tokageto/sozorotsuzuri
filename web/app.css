@@ -222,3 +222,17 @@ img{max-width:100%;display:block}
 .dialog-title{font-weight:700;font-size:17px;margin-bottom:10px}
 .dialog-body{font-size:14px;margin:0 0 8px;line-height:1.6}
 .dialog-note{font-size:12px;color:var(--sub);margin:4px 0 0}
+
+/* nearby stations */
+.st-tools{margin-top:4px}
+.st-list{display:grid;gap:10px;margin-top:10px}
+.st-item{padding:12px 14px}
+.st-head{display:flex;align-items:baseline;gap:8px}
+.st-name{font-weight:700;font-size:17px}
+.st-dist{margin-left:auto;font-size:13px;color:var(--accent);font-weight:700;white-space:nowrap}
+.st-sub{font-size:13px;color:var(--sub);margin-top:2px}
+.st-acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.st-acts .chip-btn{color:var(--text);text-decoration:none}
+.st-edit{margin-top:10px;border-top:1px solid var(--line);padding-top:8px}
+.st-credit{margin-top:14px}
+.st-credit a{color:var(--sub);text-decoration:underline}

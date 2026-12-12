@@ -3,6 +3,7 @@ import * as db from './db.js';
 import * as sync from './sync.js';
 import { resizePhoto, photoUrl } from './photos.js';
 import { makeHighlight } from './highlight.js';
+import * as st from './stations.js';
 import {
   uuid, esc, ymd, hm, todayStr, parseYmd, fmtDate, daysBetween, cmp, tripStatus, fmtRange,
   money, safeUrl, mapSearchUrl, routeUrl, toast, debounce, downloadBlob,
@@ -12,7 +13,7 @@ import {
 /* 定数                                                                */
 /* ================================================================== */
 
-const APP_VERSION = '0.2.1';
+const APP_VERSION = '0.3.0';
 
 const TABS = [
   { key: 'schedule', label: '日程', icon: '🗓️' },
@@ -199,7 +200,8 @@ function homeHtml() {
   g.past.sort((a, b) => cmp(b.startDate, a.startDate));
 
   let h = '<header class="topbar"><h1 class="brand">そぞろつづり<small>小さな旅の記録帳</small></h1>' +
-    syncChip() + '<button class="icon-btn" data-act="settings" aria-label="設定">⚙️</button></header><main class="wrap">';
+    syncChip() + '<button class="icon-btn" data-act="stations" aria-label="近くの駅">🚉</button>' +
+    '<button class="icon-btn" data-act="settings" aria-label="設定">⚙️</button></header><main class="wrap">';
   if (!S.trips.length) {
     h += '<div class="empty"><div class="empty-ico">🗺️</div><p>まだ旅行がありません。<br>右下の「＋」から作成しましょう。</p>' +
       '<button class="btn" data-act="seed">見本の旅を入れてみる</button></div>';
@@ -235,6 +237,7 @@ function tripHtml() {
     '<span class="pill ' + st.kind + '">' + esc(st.label) + '</span>' +
     (t.memo ? '<div class="hero-memo">' + esc(t.memo) + '</div>' : '') +
     '<div class="hero-actions"><button class="chip-btn" data-act="highlight">🖼️ ハイライト画像</button>' +
+    '<button class="chip-btn" data-act="stations">🚉 近くの駅</button>' +
     (t.destination ? '<a class="chip-btn" href="' + esc(routeUrl(t.destination)) + '" target="_blank" rel="noopener">🚃 ' + esc(t.destination) + 'への行き方</a>' : '') +
     '</div></section>';
   h += { schedule: scheduleHtml, log: logHtml, expense: expenseHtml, packing: packingHtml, note: noteHtml }[S.tab]();
@@ -471,7 +474,8 @@ function settingsHtml() {
     '<section class="card set"><h2>そぞろつづりについて</h2>' +
     '<p>「そぞろ（気の向くままに）」＋「つづり（書き綴ったもの）」。気の向くままに歩いた旅を、そっと綴っておく帳面です。</p>' +
     '<dl class="kv"><dt>バージョン</dt><dd>' + APP_VERSION + '</dd>' +
-    '<dt>ソース</dt><dd><a href="https://github.com/tokageto/sozorotsuzuri" target="_blank" rel="noopener">GitHub</a></dd></dl></section>' +
+    '<dt>ソース</dt><dd><a href="https://github.com/tokageto/sozorotsuzuri" target="_blank" rel="noopener">GitHub</a></dd>' +
+    '<dt>駅データ</dt><dd><a href="' + esc(st.STATION_CREDIT_URL) + '" target="_blank" rel="noopener">' + esc(st.STATION_CREDIT) + '</a></dd></dl></section>' +
     '</main>';
 }
 
@@ -741,6 +745,128 @@ function getGeo(form, quiet) {
     text.textContent = form.lat.value ? text.textContent : '未設定';
     if (!quiet) toast(err.code === 1 ? '位置情報の利用が許可されていません' : '現在地を取得できませんでした', true);
   }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+}
+
+/* ---------- 近くの駅 ---------- */
+
+async function openStations() {
+  const { ov } = openSheet('<div class="sheet">' +
+    '<div class="sheet-head"><button type="button" class="link-btn" data-close>閉じる</button><strong>近くの駅</strong><span style="min-width:72px"></span></div>' +
+    '<div class="st-tools">' +
+    '<div class="chips"><label class="chip"><input type="radio" name="st-scope" value="jr"><span>JR東日本</span></label>' +
+    '<label class="chip"><input type="radio" name="st-scope" value="all"><span>すべての鉄道</span></label></div>' +
+    '<div class="f" style="margin-top:10px"><input id="st-q" type="search" placeholder="駅名で探す（例：銚子）" autocomplete="off" enterkeyhint="search"></div>' +
+    '</div>' +
+    '<p class="f-help" id="st-status">現在地を取得しています…</p>' +
+    '<div id="st-list" class="st-list"></div>' +
+    '<p class="f-help st-credit">時刻表と運行情報は、各社の公式ページを開きます。<br>' +
+    '<a href="' + esc(st.STATION_CREDIT_URL) + '" target="_blank" rel="noopener">' + esc(st.STATION_CREDIT) + '</a></p>' +
+    '</div>');
+
+  const listEl = ov.querySelector('#st-list');
+  const statusEl = ov.querySelector('#st-status');
+  const qEl = ov.querySelector('#st-q');
+  let scope = (await db.getMeta('stationScope')) || 'jr';
+  let links = (await db.getMeta('jrTimetableLinks')) || {};
+  let pos = null, all = null, editing = null;
+  ov.querySelector('input[name="st-scope"][value="' + scope + '"]').checked = true;
+
+  const rowHtml = s => {
+    const key = st.stationKey(s);
+    const jre = s.op === st.JR_EAST;
+    const own = links[key];
+    const btn = (href, label) => '<a class="chip-btn" href="' + esc(href) + '" target="_blank" rel="noopener">' + label + '</a>';
+    let acts = '';
+    if (jre) {
+      acts += btn(own || st.JR_TIMETABLE_TOP, own ? '🕒 時刻表' : '🕒 時刻表（トップ）');
+      const ti = st.jrTrainInfo(s);
+      acts += btn(ti.url, '⚠️ ' + ti.label);
+    }
+    acts += btn(routeUrl(s.name + '駅'), '🚃 行き方');
+    if (!jre) acts += btn(mapSearchUrl(s.name + '駅 ' + s.op), '🗺️ 地図');
+    if (jre) acts += '<button type="button" class="chip-btn" data-st-edit="' + esc(key) + '">' + (own ? '✎ 時刻表のURL' : '＋ 時刻表のURLを登録') + '</button>';
+    let edit = '';
+    if (editing === key) {
+      edit = '<div class="st-edit"><p class="f-help">JR東日本の時刻表サイトでこの駅の時刻表を開き、そのページのURLを貼り付けてください。</p>' +
+        '<div class="f"><input type="url" data-st-url placeholder="https://timetables.jreast.co.jp/timetable/…" value="' + esc(own || '') + '"></div>' +
+        '<div class="btn-row"><button type="button" class="btn primary" data-st-save="' + esc(key) + '">保存</button>' +
+        (own ? '<button type="button" class="btn" data-st-del="' + esc(key) + '">登録を消す</button>' : '') +
+        '<button type="button" class="btn" data-st-cancel>やめる</button></div></div>';
+    }
+    return '<div class="card st-item">' +
+      '<div class="st-head"><span class="st-name">' + esc(s.name) + '</span>' +
+      (s.dist != null ? '<span class="st-dist">' + st.fmtDistance(s.dist) + '</span>' : '') + '</div>' +
+      '<div class="st-sub">' + esc(st.opShort(s.op)) + '・' + esc(s.lines.join('／')) + '</div>' +
+      '<div class="st-acts">' + acts + '</div>' + edit + '</div>';
+  };
+
+  const render = () => {
+    if (!all) return;
+    const jrOnly = scope === 'jr';
+    const q = qEl.value.trim();
+    let rows;
+    if (q) {
+      rows = st.searchByName(all, q, { jrOnly });
+      if (pos) rows.forEach(s => { s.dist = st.distance(pos.lat, pos.lng, s.lat, s.lng); });
+      statusEl.textContent = rows.length ? '「' + q + '」の検索結果' : '「' + q + '」に合う駅は見つかりませんでした（関東・東北とその周辺の駅のみ）';
+    } else if (pos) {
+      rows = st.nearest(all, pos.lat, pos.lng, { jrOnly });
+      statusEl.textContent = '現在地から近い順（誤差 約' + Math.round(pos.acc) + 'm）';
+    } else {
+      rows = [];
+    }
+    listEl.innerHTML = rows.map(rowHtml).join('');
+    const ed = listEl.querySelector('[data-st-url]');
+    if (ed) ed.focus();
+  };
+
+  try {
+    all = await st.loadStations();
+  } catch (e) {
+    statusEl.textContent = '駅データを読み込めませんでした。電波のある場所で一度開くと、次からは電波がなくても使えます。';
+    return;
+  }
+
+  if (!navigator.geolocation) {
+    statusEl.textContent = 'この端末では現在地を取得できません。駅名で探してください。';
+  } else {
+    navigator.geolocation.getCurrentPosition(p => {
+      if (!ov.isConnected) return;
+      pos = { lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy };
+      render();
+    }, err => {
+      if (!ov.isConnected) return;
+      statusEl.textContent = (err.code === 1 ? '位置情報の利用が許可されていません。' : '現在地を取得できませんでした。') + '駅名で探してください。';
+      render();
+    }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 120000 });
+  }
+
+  ov.querySelectorAll('input[name="st-scope"]').forEach(r => r.addEventListener('change', () => {
+    scope = r.value;
+    db.setMeta('stationScope', scope).catch(() => {});
+    render();
+  }));
+  qEl.addEventListener('input', debounce(render, 200));
+
+  listEl.addEventListener('click', async e => {
+    const t = e.target.closest('button');
+    if (!t) return;
+    if (t.dataset.stEdit) { editing = editing === t.dataset.stEdit ? null : t.dataset.stEdit; render(); return; }
+    if (t.hasAttribute('data-st-cancel')) { editing = null; render(); return; }
+    if (t.dataset.stDel) {
+      delete links[t.dataset.stDel];
+      await db.setMeta('jrTimetableLinks', links);
+      editing = null; render(); toast('時刻表のURLを消しました');
+      return;
+    }
+    if (t.dataset.stSave) {
+      const url = (listEl.querySelector('[data-st-url]').value || '').trim();
+      if (!st.isJrTimetableUrl(url)) { toast('JR東日本の時刻表サイト（https://timetables.jreast.co.jp/…）のURLを貼り付けてください', true); return; }
+      links[t.dataset.stSave] = url;
+      await db.setMeta('jrTimetableLinks', links);
+      editing = null; render(); toast('時刻表のURLを登録しました');
+    }
+  });
 }
 
 /* ---------- ハイライト画像 ---------- */
@@ -1047,6 +1173,7 @@ document.addEventListener('click', e => {
     case 'template': addTemplate(); break;
     case 'uncheck-all': uncheckAll(); break;
     case 'highlight': openHighlight(); break;
+    case 'stations': openStations(); break;
     case 'fetch-photo': fetchPhotoById(el.dataset.pid); break;
     case 'sync': doSync(); break;
     case 'sync-now': doSync(); break;
